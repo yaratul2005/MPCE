@@ -11,11 +11,12 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const { login, register, createAnonymousSession, isAuthenticated, user, isAnonymous } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState('login');
+  const [authMode, setAuthMode] = useState('login'); // login, register, forgot
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   const handleStartAnonymous = async () => {
     setLoading(true);
