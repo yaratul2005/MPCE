@@ -224,7 +224,7 @@ class TalkNowAPITester:
         return success
 
     def test_premium_packages(self):
-        """Test premium packages endpoint"""
+        """Test premium packages endpoint - verify gender_filter is first in all packages"""
         self.log("\n=== PREMIUM PACKAGES TESTS ===")
         
         success, response = self.run_test(
@@ -239,6 +239,14 @@ class TalkNowAPITester:
             for pkg in expected_packages:
                 if pkg in response:
                     self.log(f"✅ Package '{pkg}' found with price: ${response[pkg]['price']}")
+                    
+                    # Check if gender_filter is the first feature
+                    features = response[pkg].get('features', [])
+                    if features and features[0] == 'gender_filter':
+                        self.log(f"✅ Package '{pkg}' has gender_filter as first feature")
+                    else:
+                        self.log(f"❌ Package '{pkg}' does not have gender_filter as first feature: {features}")
+                        return False
                 else:
                     self.log(f"❌ Package '{pkg}' missing")
                     return False
