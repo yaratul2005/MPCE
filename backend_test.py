@@ -551,7 +551,50 @@ class TalkNowAPITester:
         
         return False
 
-    def test_abuse_detection_stats(self):
+    def test_profile_gender_update(self):
+        """Test profile gender update endpoint"""
+        self.log("\n=== PROFILE GENDER UPDATE TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for profile tests")
+            return False
+        
+        # Test updating gender to valid values
+        valid_genders = ["male", "female", "other", "prefer_not_to_say"]
+        
+        for gender in valid_genders:
+            success, response = self.run_test(
+                f"Update gender to {gender}",
+                "PUT",
+                "profile/gender",
+                200,
+                data={"gender": gender}
+            )
+            
+            if not success:
+                return False
+            
+            if response.get('success') and response.get('gender') == gender:
+                self.log(f"✅ Gender successfully updated to {gender}")
+            else:
+                self.log(f"❌ Gender update failed for {gender}")
+                return False
+        
+        # Test invalid gender
+        success, response = self.run_test(
+            "Update gender to invalid value",
+            "PUT",
+            "profile/gender",
+            400,
+            data={"gender": "invalid_gender"}
+        )
+        
+        if success:
+            self.log("✅ Invalid gender correctly rejected")
+            return True
+        else:
+            self.log("❌ Invalid gender should have been rejected")
+            return False
         """Test abuse detection statistics endpoint"""
         self.log("\n=== ABUSE DETECTION TESTS ===")
         
