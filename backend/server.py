@@ -369,7 +369,9 @@ class MatchmakingManager:
         self.queue: Dict[str, Dict] = {}
         self.lock = asyncio.Lock()
     
-    async def add_to_queue(self, user_id: str, interests: List[str] = [], prefer_video: bool = False, is_premium: bool = False, is_trial: bool = False):
+    async def add_to_queue(self, user_id: str, interests: List[str] = [], prefer_video: bool = False, 
+                           is_premium: bool = False, is_trial: bool = False,
+                           gender: Optional[str] = None, gender_preference: Optional[str] = None):
         async with self.lock:
             self.queue[user_id] = {
                 "user_id": user_id,
@@ -377,6 +379,8 @@ class MatchmakingManager:
                 "prefer_video": prefer_video,
                 "is_premium": is_premium,
                 "is_trial": is_trial,
+                "gender": gender,
+                "gender_preference": gender_preference,  # Only works for premium users
                 "joined_at": datetime.now(timezone.utc).isoformat()
             }
     
@@ -398,14 +402,28 @@ class MatchmakingManager:
                 if other_id == user_id:
                     continue
                 
+                # Gender filter - PREMIUM ONLY feature
+                # If premium user has gender preference, filter by it
+                if user_data["is_premium"] and user_data.get("gender_preference"):
+                    if other_data.get("gender") != user_data["gender_preference"]:
+                        continue  # Skip users that don't match gender preference
+                
+                # If other user is premium with gender preference, check if we match
+                if other_data["is_premium"] and other_data.get("gender_preference"):
+                    if user_data.get("gender") != other_data["gender_preference"]:
+                        continue  # Skip if we don't match their preference
+                
                 score = 0
+                
+                # Interest matching - FREE for everyone
                 common_interests = set(user_data["interests"]) & set(other_data["interests"])
                 score += len(common_interests) * 10
                 
+                # Same chat type preference
                 if user_data["prefer_video"] == other_data["prefer_video"]:
                     score += 5
                 
-                # Premium users get priority
+                # Premium users get slight priority in queue
                 if other_data["is_premium"] or other_data.get("is_trial"):
                     score += 3
                 
