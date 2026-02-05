@@ -501,9 +501,9 @@ export default function ChatRoom() {
                 </button>
               </div>
               
-              {/* Interests */}
+              {/* Interests - FREE for everyone */}
               <div className="space-y-4">
-                <p className="text-sm text-slate-400">Select up to 5 interests (optional)</p>
+                <p className="text-sm text-slate-400">Select up to 5 interests for better matching (free)</p>
                 <div className="flex flex-wrap gap-2 justify-center">
                   {availableInterests.map(interest => (
                     <button
@@ -516,6 +516,49 @@ export default function ChatRoom() {
                     </button>
                   ))}
                 </div>
+              </div>
+              
+              {/* Gender Filter - PREMIUM ONLY */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-center gap-2">
+                  <p className="text-sm text-slate-400">Gender preference</p>
+                  {!isPremium && (
+                    <Badge className="bg-[#d946ef]/20 text-[#d946ef] border-[#d946ef]/30 text-xs">
+                      <Crown className="w-3 h-3 mr-1" />
+                      Premium
+                    </Badge>
+                  )}
+                </div>
+                
+                <div className="flex gap-3 justify-center">
+                  {['any', 'male', 'female'].map((gender) => (
+                    <button
+                      key={gender}
+                      onClick={() => isPremium ? setGenderPreference(gender) : toast.error('Gender filter is a premium feature')}
+                      disabled={!isPremium && gender !== 'any'}
+                      className={`px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 ${
+                        genderPreference === gender
+                          ? 'bg-[#6366f1] text-white'
+                          : isPremium || gender === 'any'
+                            ? 'bg-white/5 border border-white/10 hover:bg-white/10'
+                            : 'bg-white/5 border border-white/10 opacity-50 cursor-not-allowed'
+                      }`}
+                      data-testid={`gender-${gender}`}
+                    >
+                      {!isPremium && gender !== 'any' && <Lock className="w-3 h-3 inline mr-1" />}
+                      {gender.charAt(0).toUpperCase() + gender.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                
+                {!isPremium && (
+                  <button 
+                    onClick={() => navigate('/premium')}
+                    className="text-xs text-[#d946ef] hover:underline"
+                  >
+                    Upgrade to unlock gender filter →
+                  </button>
+                )}
               </div>
               
               <Button
