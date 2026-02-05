@@ -663,6 +663,7 @@ class TalkNowAPITester:
             self.test_user_registration,
             self.test_user_login,
             self.test_auth_me,
+            self.test_profile_gender_update,
             self.test_ice_servers,
             self.test_rate_limiting,
             self.test_email_verification_flow,
