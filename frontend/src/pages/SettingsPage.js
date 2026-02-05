@@ -165,20 +165,70 @@ export default function SettingsPage() {
             <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#6366f1] to-[#4f46e5] flex items-center justify-center">
               <User className="w-6 h-6 text-white" />
             </div>
-            <div>
+            <div className="flex-1">
               <h2 className="text-lg font-semibold">Profile</h2>
               <p className="text-sm text-slate-400">
                 {isAnonymous ? 'Anonymous Session' : user?.email}
               </p>
             </div>
             
-            {user?.is_premium && (
-              <div className="premium-badge ml-auto">
-                <Crown className="w-3 h-3" />
-                {user?.premium_tier?.toUpperCase()}
-              </div>
-            )}
+            <div className="flex items-center gap-2">
+              {!isAnonymous && user?.is_verified && (
+                <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
+                  <CheckCircle className="w-3 h-3 mr-1" />
+                  Verified
+                </Badge>
+              )}
+              {user?.is_premium && (
+                <div className="premium-badge">
+                  <Crown className="w-3 h-3" />
+                  {user?.premium_tier?.toUpperCase()}
+                </div>
+              )}
+            </div>
           </div>
+          
+          {/* Email Verification Section */}
+          {!isAnonymous && !user?.is_verified && (
+            <div className="bg-yellow-500/10 rounded-xl p-4 border border-yellow-500/20">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-yellow-500 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-medium text-yellow-500">Email not verified</p>
+                  <p className="text-sm text-slate-400 mt-1">
+                    Verify your email to unlock all features and secure your account.
+                  </p>
+                  
+                  <div className="flex gap-2 mt-4">
+                    <Input
+                      placeholder="Enter 6-digit code"
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value)}
+                      className="h-10 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg max-w-[180px]"
+                      data-testid="verification-code-input"
+                    />
+                    <Button
+                      onClick={verifyEmail}
+                      disabled={isVerifying}
+                      className="bg-[#6366f1] hover:bg-[#4f46e5] rounded-lg"
+                      data-testid="verify-email-btn"
+                    >
+                      {isVerifying ? 'Verifying...' : 'Verify'}
+                    </Button>
+                  </div>
+                  
+                  <button
+                    onClick={resendVerification}
+                    disabled={resendingVerification}
+                    className="text-sm text-[#6366f1] hover:underline mt-3"
+                    data-testid="resend-verification-btn"
+                  >
+                    {resendingVerification ? 'Sending...' : 'Resend verification email'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           
           {isAnonymous && (
             <div className="bg-[#6366f1]/10 rounded-xl p-4 border border-[#6366f1]/20">
