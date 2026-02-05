@@ -1,0 +1,429 @@
+import requests
+import json
+import sys
+import time
+from datetime import datetime
+
+class TalkNowAPITester:
+    def __init__(self, base_url="https://talknow-38.preview.emergentagent.com"):
+        self.base_url = base_url
+        self.token = None
+        self.anonymous_token = None
+        self.user_id = None
+        self.session_id = None
+        self.tests_run = 0
+        self.tests_passed = 0
+        self.failed_tests = []
+
+    def log(self, message):
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] {message}")
+
+    def run_test(self, name, method, endpoint, expected_status, data=None, headers=None, use_anonymous=False):
+        """Run a single API test"""
+        url = f"{self.base_url}/api/{endpoint}"
+        test_headers = {'Content-Type': 'application/json'}
+        
+        # Add auth token if available
+        token_to_use = self.anonymous_token if use_anonymous else self.token
+        if token_to_use:
+            test_headers['Authorization'] = f'Bearer {token_to_use}'
+        
+        if headers:
+            test_headers.update(headers)
+
+        self.tests_run += 1
+        self.log(f"🔍 Testing {name}...")
+        
+        try:
+            if method == 'GET':
+                response = requests.get(url, headers=test_headers, timeout=10)
+            elif method == 'POST':
+                response = requests.post(url, json=data, headers=test_headers, timeout=10)
+            elif method == 'PUT':
+                response = requests.put(url, json=data, headers=test_headers, timeout=10)
+
+            success = response.status_code == expected_status
+            if success:
+                self.tests_passed += 1
+                self.log(f"✅ {name} - Status: {response.status_code}")
+                try:
+                    return True, response.json()
+                except:
+                    return True, response.text
+            else:
+                self.log(f"❌ {name} - Expected {expected_status}, got {response.status_code}")
+                self.log(f"   Response: {response.text[:200]}")
+                self.failed_tests.append(f"{name}: Expected {expected_status}, got {response.status_code}")
+                return False, {}
+
+        except Exception as e:
+            self.log(f"❌ {name} - Error: {str(e)}")
+            self.failed_tests.append(f"{name}: {str(e)}")
+            return False, {}
+
+    def test_health_check(self):
+        """Test basic health endpoints"""
+        self.log("\n=== HEALTH CHECK TESTS ===")
+        
+        # Test root endpoint
+        self.run_test("Root endpoint", "GET", "", 200)
+        
+        # Test health endpoint
+        self.run_test("Health check", "GET", "health", 200)
+
+    def test_anonymous_auth(self):
+        """Test anonymous session creation"""
+        self.log("\n=== ANONYMOUS AUTH TESTS ===")
+        
+        success, response = self.run_test(
+            "Create anonymous session",
+            "POST",
+            "auth/anonymous",
+            200
+        )
+        
+        if success and 'token' in response:
+            self.anonymous_token = response['token']
+            self.session_id = response.get('session_id')
+            self.log(f"✅ Anonymous token obtained: {self.anonymous_token[:20]}...")
+            return True
+        return False
+
+    def test_user_registration(self):
+        """Test user registration"""
+        self.log("\n=== USER REGISTRATION TESTS ===")
+        
+        test_email = f"test_{int(time.time())}@example.com"
+        test_password = "TestPass123!"
+        test_username = f"testuser_{int(time.time())}"
+        
+        success, response = self.run_test(
+            "User registration",
+            "POST",
+            "auth/register",
+            200,
+            data={
+                "email": test_email,
+                "password": test_password,
+                "username": test_username
+            }
+        )
+        
+        if success and 'token' in response:
+            self.token = response['token']
+            self.user_id = response['user']['id']
+            self.log(f"✅ User registered and token obtained: {self.token[:20]}...")
+            return True
+        return False
+
+    def test_user_login(self):
+        """Test user login with existing credentials"""
+        self.log("\n=== USER LOGIN TESTS ===")
+        
+        # First register a user
+        test_email = f"login_test_{int(time.time())}@example.com"
+        test_password = "TestPass123!"
+        
+        # Register
+        reg_success, reg_response = self.run_test(
+            "Register for login test",
+            "POST",
+            "auth/register",
+            200,
+            data={
+                "email": test_email,
+                "password": test_password
+            }
+        )
+        
+        if not reg_success:
+            return False
+        
+        # Now test login
+        success, response = self.run_test(
+            "User login",
+            "POST",
+            "auth/login",
+            200,
+            data={
+                "email": test_email,
+                "password": test_password
+            }
+        )
+        
+        return success and 'token' in response
+
+    def test_auth_me(self):
+        """Test /auth/me endpoint"""
+        self.log("\n=== AUTH ME TESTS ===")
+        
+        # Test with regular user token
+        if self.token:
+            success, response = self.run_test(
+                "Get user profile",
+                "GET",
+                "auth/me",
+                200
+            )
+            if not success:
+                return False
+        
+        # Test with anonymous token
+        if self.anonymous_token:
+            success, response = self.run_test(
+                "Get anonymous profile",
+                "GET",
+                "auth/me",
+                200,
+                use_anonymous=True
+            )
+            if success and response.get('is_anonymous'):
+                self.log("✅ Anonymous profile correctly identified")
+            return success
+        
+        return False
+
+    def test_chat_queue_endpoints(self):
+        """Test chat queue management"""
+        self.log("\n=== CHAT QUEUE TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for queue tests")
+            return False
+        
+        # Test join queue
+        success, response = self.run_test(
+            "Join chat queue",
+            "POST",
+            "chat/join-queue",
+            200,
+            data={
+                "interests": ["gaming", "music"],
+                "prefer_video": True
+            }
+        )
+        
+        if not success:
+            return False
+        
+        # Test queue status
+        success, response = self.run_test(
+            "Check queue status",
+            "GET",
+            "chat/queue-status",
+            200
+        )
+        
+        if not success:
+            return False
+        
+        # Test leave queue
+        success, response = self.run_test(
+            "Leave chat queue",
+            "POST",
+            "chat/leave-queue",
+            200
+        )
+        
+        return success
+
+    def test_premium_packages(self):
+        """Test premium packages endpoint"""
+        self.log("\n=== PREMIUM PACKAGES TESTS ===")
+        
+        success, response = self.run_test(
+            "Get premium packages",
+            "GET",
+            "packages",
+            200
+        )
+        
+        if success and isinstance(response, dict):
+            expected_packages = ['basic', 'pro', 'vip']
+            for pkg in expected_packages:
+                if pkg in response:
+                    self.log(f"✅ Package '{pkg}' found with price: ${response[pkg]['price']}")
+                else:
+                    self.log(f"❌ Package '{pkg}' missing")
+                    return False
+            return True
+        
+        return False
+
+    def test_payment_checkout(self):
+        """Test payment checkout endpoint"""
+        self.log("\n=== PAYMENT CHECKOUT TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for payment tests")
+            return False
+        
+        success, response = self.run_test(
+            "Create payment checkout",
+            "POST",
+            "payments/checkout?package_id=basic",
+            200,
+            headers={'Origin': 'https://talknow-38.preview.emergentagent.com'}
+        )
+        
+        if success and 'url' in response and 'session_id' in response:
+            self.log(f"✅ Checkout session created: {response['session_id']}")
+            return True
+        
+        return False
+
+    def test_report_endpoint(self):
+        """Test report submission"""
+        self.log("\n=== REPORT TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for report tests")
+            return False
+        
+        success, response = self.run_test(
+            "Submit report",
+            "POST",
+            "report",
+            200,
+            data={
+                "session_id": "test-session-123",
+                "reported_user_id": "test-user-456",
+                "reason": "Inappropriate content",
+                "description": "Test report submission"
+            }
+        )
+        
+        return success and response.get('success')
+
+    def test_admin_endpoints(self):
+        """Test admin endpoints"""
+        self.log("\n=== ADMIN TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for admin tests")
+            return False
+        
+        # Test admin stats
+        success, response = self.run_test(
+            "Get admin stats",
+            "GET",
+            "admin/stats",
+            200
+        )
+        
+        if not success:
+            return False
+        
+        # Test admin reports
+        success, response = self.run_test(
+            "Get admin reports",
+            "GET",
+            "admin/reports",
+            200
+        )
+        
+        return success
+
+    def test_content_moderation(self):
+        """Test content moderation endpoint"""
+        self.log("\n=== CONTENT MODERATION TESTS ===")
+        
+        success, response = self.run_test(
+            "Moderate content",
+            "POST",
+            "chat/moderate",
+            200,
+            data={
+                "session_id": "test-session",
+                "sender_id": "test-sender",
+                "content": "Hello, this is a test message"
+            }
+        )
+        
+        if success and 'is_safe' in response:
+            self.log(f"✅ Moderation result: Safe={response['is_safe']}, Confidence={response.get('confidence', 'N/A')}")
+            return True
+        
+        return False
+
+    def test_websocket_endpoint(self):
+        """Test WebSocket endpoint availability (connection test only)"""
+        self.log("\n=== WEBSOCKET TESTS ===")
+        
+        # We can't easily test WebSocket functionality in this simple test,
+        # but we can check if the endpoint exists by trying to connect
+        try:
+            import websocket
+            
+            if self.user_id and self.token:
+                ws_url = self.base_url.replace('https://', 'wss://').replace('http://', 'ws://')
+                ws_url = f"{ws_url}/ws/{self.user_id}?token={self.token}"
+                
+                # Try to create connection (will fail but we can check the response)
+                try:
+                    ws = websocket.create_connection(ws_url, timeout=5)
+                    ws.close()
+                    self.log("✅ WebSocket endpoint accessible")
+                    return True
+                except Exception as e:
+                    if "handshake" in str(e).lower() or "upgrade" in str(e).lower():
+                        self.log("✅ WebSocket endpoint exists (handshake attempted)")
+                        return True
+                    else:
+                        self.log(f"❌ WebSocket connection failed: {e}")
+                        return False
+        except ImportError:
+            self.log("⚠️ WebSocket library not available, skipping WebSocket test")
+            return True
+
+    def run_all_tests(self):
+        """Run all API tests"""
+        self.log("🚀 Starting TalkNow API Tests")
+        self.log(f"Testing against: {self.base_url}")
+        
+        # Run tests in order
+        test_methods = [
+            self.test_health_check,
+            self.test_anonymous_auth,
+            self.test_user_registration,
+            self.test_user_login,
+            self.test_auth_me,
+            self.test_chat_queue_endpoints,
+            self.test_premium_packages,
+            self.test_payment_checkout,
+            self.test_report_endpoint,
+            self.test_admin_endpoints,
+            self.test_content_moderation,
+            self.test_websocket_endpoint
+        ]
+        
+        for test_method in test_methods:
+            try:
+                test_method()
+            except Exception as e:
+                self.log(f"❌ Test {test_method.__name__} crashed: {e}")
+                self.failed_tests.append(f"{test_method.__name__}: {e}")
+        
+        # Print summary
+        self.log(f"\n📊 TEST SUMMARY")
+        self.log(f"Tests run: {self.tests_run}")
+        self.log(f"Tests passed: {self.tests_passed}")
+        self.log(f"Tests failed: {self.tests_run - self.tests_passed}")
+        self.log(f"Success rate: {(self.tests_passed/self.tests_run*100):.1f}%")
+        
+        if self.failed_tests:
+            self.log(f"\n❌ FAILED TESTS:")
+            for failure in self.failed_tests:
+                self.log(f"  - {failure}")
+        
+        return self.tests_passed, self.tests_run, self.failed_tests
+
+def main():
+    tester = TalkNowAPITester()
+    passed, total, failures = tester.run_all_tests()
+    
+    # Return appropriate exit code
+    return 0 if passed == total else 1
+
+if __name__ == "__main__":
+    sys.exit(main())
