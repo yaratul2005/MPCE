@@ -566,9 +566,8 @@ class TalkNowAPITester:
             success, response = self.run_test(
                 f"Update gender to {gender}",
                 "PUT",
-                "profile/gender",
-                200,
-                data={"gender": gender}
+                f"profile/gender?gender={gender}",
+                200
             )
             
             if not success:
@@ -584,9 +583,8 @@ class TalkNowAPITester:
         success, response = self.run_test(
             "Update gender to invalid value",
             "PUT",
-            "profile/gender",
-            400,
-            data={"gender": "invalid_gender"}
+            "profile/gender?gender=invalid_gender",
+            400
         )
         
         if success:
