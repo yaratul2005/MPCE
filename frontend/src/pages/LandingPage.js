@@ -342,64 +342,118 @@ export default function LandingPage() {
       </footer>
 
       {/* Auth Modal */}
-      <Dialog open={showAuthModal} onOpenChange={setShowAuthModal}>
+      <Dialog open={showAuthModal} onOpenChange={(open) => { setShowAuthModal(open); setResetSent(false); setAuthMode('login'); }}>
         <DialogContent className="glass border-white/10 max-w-md">
           <DialogHeader>
             <DialogTitle className="text-2xl font-['Syne']">
-              {authMode === 'login' ? 'Welcome Back' : 'Create Account'}
+              {authMode === 'login' ? 'Welcome Back' : 
+               authMode === 'register' ? 'Create Account' : 
+               'Reset Password'}
             </DialogTitle>
           </DialogHeader>
           
-          <form onSubmit={handleAuth} className="space-y-4 mt-4">
-            {authMode === 'register' && (
-              <Input
-                placeholder="Username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="h-12 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg"
-                data-testid="register-username-input"
-              />
-            )}
-            
-            <Input
-              type="email"
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="h-12 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg"
-              data-testid="auth-email-input"
-            />
-            
-            <Input
-              type="password"
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="h-12 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg"
-              data-testid="auth-password-input"
-            />
-            
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full h-12 bg-gradient-to-r from-[#6366f1] to-[#4f46e5] rounded-full"
-              data-testid="auth-submit-btn"
-            >
-              {loading ? 'Loading...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
-            </Button>
-          </form>
-          
-          <div className="text-center mt-4">
-            <button
-              onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
-              className="text-sm text-slate-400 hover:text-white transition-colors"
-              data-testid="auth-toggle-mode"
-            >
-              {authMode === 'login' ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}
-            </button>
-          </div>
+          {authMode === 'forgot' && resetSent ? (
+            <div className="text-center py-6">
+              <div className="w-16 h-16 mx-auto rounded-full bg-green-500/20 flex items-center justify-center mb-4">
+                <Shield className="w-8 h-8 text-green-500" />
+              </div>
+              <p className="text-slate-300">
+                If an account exists with that email, you'll receive a password reset link.
+              </p>
+              <Button
+                onClick={() => { setAuthMode('login'); setResetSent(false); }}
+                className="mt-4 bg-[#6366f1] hover:bg-[#4f46e5] rounded-full"
+              >
+                Back to Login
+              </Button>
+            </div>
+          ) : (
+            <>
+              <form onSubmit={handleAuth} className="space-y-4 mt-4">
+                {authMode === 'register' && (
+                  <Input
+                    placeholder="Username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    className="h-12 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg"
+                    data-testid="register-username-input"
+                  />
+                )}
+                
+                <Input
+                  type="email"
+                  placeholder="Email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="h-12 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg"
+                  data-testid="auth-email-input"
+                />
+                
+                {authMode !== 'forgot' && (
+                  <Input
+                    type="password"
+                    placeholder="Password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="h-12 bg-white/5 border-white/10 focus:border-[#6366f1]/50 rounded-lg"
+                    data-testid="auth-password-input"
+                  />
+                )}
+                
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-12 bg-gradient-to-r from-[#6366f1] to-[#4f46e5] rounded-full"
+                  data-testid="auth-submit-btn"
+                >
+                  {loading ? 'Loading...' : 
+                   authMode === 'login' ? 'Sign In' : 
+                   authMode === 'register' ? 'Create Account' : 
+                   'Send Reset Link'}
+                </Button>
+              </form>
+              
+              <div className="text-center mt-4 space-y-2">
+                {authMode === 'login' && (
+                  <>
+                    <button
+                      onClick={() => setAuthMode('forgot')}
+                      className="text-sm text-[#6366f1] hover:underline block w-full"
+                      data-testid="forgot-password-link"
+                    >
+                      Forgot password?
+                    </button>
+                    <button
+                      onClick={() => setAuthMode('register')}
+                      className="text-sm text-slate-400 hover:text-white transition-colors"
+                      data-testid="auth-toggle-mode"
+                    >
+                      Don't have an account? Sign up
+                    </button>
+                  </>
+                )}
+                {authMode === 'register' && (
+                  <button
+                    onClick={() => setAuthMode('login')}
+                    className="text-sm text-slate-400 hover:text-white transition-colors"
+                    data-testid="auth-toggle-mode"
+                  >
+                    Already have an account? Sign in
+                  </button>
+                )}
+                {authMode === 'forgot' && (
+                  <button
+                    onClick={() => setAuthMode('login')}
+                    className="text-sm text-slate-400 hover:text-white transition-colors"
+                  >
+                    Back to login
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>
