@@ -1,11 +1,13 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, WebSocket, WebSocketDisconnect, Request, BackgroundTasks
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
 from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -13,6 +15,10 @@ import jwt
 import bcrypt
 import json
 import asyncio
+import secrets
+import hashlib
+from collections import defaultdict
+import time
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest
 
@@ -37,15 +43,131 @@ api_router = APIRouter(prefix="/api")
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+# ==================== RATE LIMITING & ABUSE DETECTION ====================
+
+class RateLimiter:
+    def __init__(self):
+        self.requests: Dict[str, List[float]] = defaultdict(list)
+        self.blocked_ips: Dict[str, float] = {}
+        self.abuse_scores: Dict[str, float] = defaultdict(float)
+        
+    def get_client_id(self, request: Request) -> str:
+        """Get unique client identifier from IP + fingerprint"""
+        forwarded = request.headers.get("X-Forwarded-For")
+        ip = forwarded.split(",")[0] if forwarded else request.client.host
+        user_agent = request.headers.get("User-Agent", "")
+        fingerprint = hashlib.md5(f"{ip}:{user_agent}".encode()).hexdigest()[:16]
+        return f"{ip}:{fingerprint}"
+    
+    def is_blocked(self, client_id: str) -> bool:
+        """Check if client is temporarily blocked"""
+        if client_id in self.blocked_ips:
+            if time.time() < self.blocked_ips[client_id]:
+                return True
+            del self.blocked_ips[client_id]
+        return False
+    
+    def block_client(self, client_id: str, duration_seconds: int = 300):
+        """Block client for specified duration"""
+        self.blocked_ips[client_id] = time.time() + duration_seconds
+        logger.warning(f"Blocked client {client_id} for {duration_seconds}s")
+    
+    def check_rate_limit(self, client_id: str, limit: int = 60, window: int = 60) -> bool:
+        """Check if client exceeds rate limit (requests per window)"""
+        now = time.time()
+        window_start = now - window
+        
+        # Clean old requests
+        self.requests[client_id] = [t for t in self.requests[client_id] if t > window_start]
+        
+        # Check limit
+        if len(self.requests[client_id]) >= limit:
+            self.abuse_scores[client_id] += 1
+            if self.abuse_scores[client_id] >= 5:
+                self.block_client(client_id, 600)  # 10 min block
+            return False
+        
+        self.requests[client_id].append(now)
+        return True
+    
+    def record_suspicious_activity(self, client_id: str, severity: float = 1.0):
+        """Record suspicious activity for abuse detection"""
+        self.abuse_scores[client_id] += severity
+        if self.abuse_scores[client_id] >= 10:
+            self.block_client(client_id, 3600)  # 1 hour block
+            self.abuse_scores[client_id] = 0
+
+rate_limiter = RateLimiter()
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        # Skip rate limiting for health checks
+        if request.url.path in ["/api/", "/api/health"]:
+            return await call_next(request)
+        
+        client_id = rate_limiter.get_client_id(request)
+        
+        # Check if blocked
+        if rate_limiter.is_blocked(client_id):
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again later."}
+            )
+        
+        # Apply different limits based on endpoint
+        if "/auth/" in request.url.path:
+            limit, window = 20, 60  # 20 auth requests per minute
+        elif "/chat/" in request.url.path:
+            limit, window = 100, 60  # 100 chat requests per minute
+        elif "/admin/" in request.url.path:
+            limit, window = 200, 60  # 200 admin requests per minute
+        else:
+            limit, window = 60, 60  # Default: 60 per minute
+        
+        if not rate_limiter.check_rate_limit(client_id, limit, window):
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded. Please slow down."}
+            )
+        
+        return await call_next(request)
+
+# ==================== TURN/STUN CONFIGURATION ====================
+
+# Production-ready ICE servers with TURN support
+ICE_SERVERS = [
+    {"urls": "stun:stun.l.google.com:19302"},
+    {"urls": "stun:stun1.l.google.com:19302"},
+    {"urls": "stun:stun2.l.google.com:19302"},
+    {"urls": "stun:stun3.l.google.com:19302"},
+    {"urls": "stun:stun4.l.google.com:19302"},
+    # OpenRelay TURN servers (free tier)
+    {
+        "urls": "turn:openrelay.metered.ca:80",
+        "username": "openrelayproject",
+        "credential": "openrelayproject"
+    },
+    {
+        "urls": "turn:openrelay.metered.ca:443",
+        "username": "openrelayproject",
+        "credential": "openrelayproject"
+    },
+    {
+        "urls": "turn:openrelay.metered.ca:443?transport=tcp",
+        "username": "openrelayproject",
+        "credential": "openrelayproject"
+    }
+]
+
 # ==================== MODELS ====================
 
 class UserCreate(BaseModel):
-    email: str
+    email: EmailStr
     password: str
     username: Optional[str] = None
 
 class UserLogin(BaseModel):
-    email: str
+    email: EmailStr
     password: str
 
 class UserProfile(BaseModel):
@@ -59,6 +181,8 @@ class UserProfile(BaseModel):
     total_chats: int = 0
     reports_received: int = 0
     is_banned: bool = False
+    is_verified: bool = False
+    has_used_trial: bool = False
     created_at: str
 
 class AnonymousToken(BaseModel):
@@ -110,6 +234,16 @@ class PaymentTransaction(BaseModel):
     created_at: str
     updated_at: str
 
+class EmailVerificationRequest(BaseModel):
+    email: EmailStr
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+class PasswordResetConfirm(BaseModel):
+    token: str
+    new_password: str
+
 # ==================== AUTH HELPERS ====================
 
 def hash_password(password: str) -> str:
@@ -118,17 +252,28 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
-def create_jwt_token(user_id: str, is_anonymous: bool = False) -> str:
+def create_jwt_token(user_id: str, is_anonymous: bool = False, token_type: str = "access") -> str:
+    if token_type == "verification":
+        exp = datetime.now(timezone.utc) + timedelta(hours=24)
+    elif token_type == "reset":
+        exp = datetime.now(timezone.utc) + timedelta(hours=1)
+    else:
+        exp = datetime.now(timezone.utc) + timedelta(days=7)
+    
     payload = {
         "user_id": user_id,
         "is_anonymous": is_anonymous,
-        "exp": datetime.now(timezone.utc) + timedelta(days=7)
+        "type": token_type,
+        "exp": exp
     }
     return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
-def decode_jwt_token(token: str) -> Dict[str, Any]:
+def decode_jwt_token(token: str, expected_type: str = "access") -> Dict[str, Any]:
     try:
-        return jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        if expected_type and payload.get("type", "access") != expected_type:
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
@@ -141,6 +286,47 @@ async def get_current_user(request: Request) -> Optional[Dict]:
     token = auth_header.split(" ")[1]
     payload = decode_jwt_token(token)
     return payload
+
+def generate_verification_code() -> str:
+    """Generate a 6-digit verification code"""
+    return ''.join([str(secrets.randbelow(10)) for _ in range(6)])
+
+# ==================== EMAIL SIMULATION ====================
+# Note: In production, integrate with SendGrid/Resend for real emails
+
+async def send_verification_email(email: str, code: str, token: str):
+    """Simulate sending verification email - logs to console"""
+    logger.info(f"📧 VERIFICATION EMAIL to {email}")
+    logger.info(f"   Code: {code}")
+    logger.info(f"   Token: {token[:20]}...")
+    # Store in DB for verification
+    await db.email_verifications.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "code": code,
+            "token": token,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "used": False
+        }},
+        upsert=True
+    )
+
+async def send_password_reset_email(email: str, token: str):
+    """Simulate sending password reset email - logs to console"""
+    logger.info(f"📧 PASSWORD RESET EMAIL to {email}")
+    logger.info(f"   Reset Token: {token[:20]}...")
+    # Store in DB
+    await db.password_resets.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "token": token,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "used": False
+        }},
+        upsert=True
+    )
 
 # ==================== AI MODERATION ====================
 
@@ -173,7 +359,6 @@ Respond ONLY with valid JSON:
 
 # ==================== MATCHMAKING ====================
 
-# In-memory matchmaking queue
 matchmaking_queue: Dict[str, Dict] = {}
 active_sessions: Dict[str, Dict] = {}
 websocket_connections: Dict[str, WebSocket] = {}
@@ -183,13 +368,14 @@ class MatchmakingManager:
         self.queue: Dict[str, Dict] = {}
         self.lock = asyncio.Lock()
     
-    async def add_to_queue(self, user_id: str, interests: List[str] = [], prefer_video: bool = False, is_premium: bool = False):
+    async def add_to_queue(self, user_id: str, interests: List[str] = [], prefer_video: bool = False, is_premium: bool = False, is_trial: bool = False):
         async with self.lock:
             self.queue[user_id] = {
                 "user_id": user_id,
                 "interests": interests,
                 "prefer_video": prefer_video,
                 "is_premium": is_premium,
+                "is_trial": is_trial,
                 "joined_at": datetime.now(timezone.utc).isoformat()
             }
     
@@ -211,17 +397,15 @@ class MatchmakingManager:
                 if other_id == user_id:
                     continue
                 
-                # Calculate match score based on interests
                 score = 0
                 common_interests = set(user_data["interests"]) & set(other_data["interests"])
                 score += len(common_interests) * 10
                 
-                # Prefer same chat type
                 if user_data["prefer_video"] == other_data["prefer_video"]:
                     score += 5
                 
                 # Premium users get priority
-                if other_data["is_premium"]:
+                if other_data["is_premium"] or other_data.get("is_trial"):
                     score += 3
                 
                 if score > best_score:
@@ -235,13 +419,15 @@ matchmaking_manager = MatchmakingManager()
 # ==================== AUTH ROUTES ====================
 
 @api_router.post("/auth/register")
-async def register(user: UserCreate):
-    # Check if email exists
+async def register(user: UserCreate, background_tasks: BackgroundTasks):
     existing = await db.users.find_one({"email": user.email})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
     
     user_id = str(uuid.uuid4())
+    verification_code = generate_verification_code()
+    verification_token = create_jwt_token(user_id, token_type="verification")
+    
     user_doc = {
         "id": user_id,
         "email": user.email,
@@ -253,17 +439,126 @@ async def register(user: UserCreate):
         "total_chats": 0,
         "reports_received": 0,
         "is_banned": False,
+        "is_verified": False,
+        "has_used_trial": False,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
     await db.users.insert_one(user_doc)
     
+    # Send verification email in background
+    background_tasks.add_task(send_verification_email, user.email, verification_code, verification_token)
+    
     token = create_jwt_token(user_id)
-    return {"token": token, "user": UserProfile(**user_doc)}
+    return {
+        "token": token, 
+        "user": UserProfile(**user_doc),
+        "message": "Please check your email to verify your account"
+    }
+
+@api_router.post("/auth/verify-email")
+async def verify_email(code: str, user: Dict = Depends(get_current_user)):
+    """Verify email with 6-digit code"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    user_doc = await db.users.find_one({"id": user["user_id"]}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Check verification record
+    verification = await db.email_verifications.find_one({
+        "email": user_doc["email"],
+        "code": code,
+        "used": False
+    })
+    
+    if not verification:
+        raise HTTPException(status_code=400, detail="Invalid or expired verification code")
+    
+    # Mark as verified
+    await db.users.update_one(
+        {"id": user["user_id"]},
+        {"$set": {"is_verified": True}}
+    )
+    await db.email_verifications.update_one(
+        {"email": user_doc["email"]},
+        {"$set": {"used": True}}
+    )
+    
+    return {"success": True, "message": "Email verified successfully"}
+
+@api_router.post("/auth/resend-verification")
+async def resend_verification(background_tasks: BackgroundTasks, user: Dict = Depends(get_current_user)):
+    """Resend verification email"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    user_doc = await db.users.find_one({"id": user["user_id"]}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    if user_doc.get("is_verified"):
+        raise HTTPException(status_code=400, detail="Email already verified")
+    
+    verification_code = generate_verification_code()
+    verification_token = create_jwt_token(user["user_id"], token_type="verification")
+    
+    background_tasks.add_task(send_verification_email, user_doc["email"], verification_code, verification_token)
+    
+    return {"success": True, "message": "Verification email sent"}
+
+@api_router.post("/auth/forgot-password")
+async def forgot_password(request: PasswordResetRequest, background_tasks: BackgroundTasks):
+    """Request password reset"""
+    user = await db.users.find_one({"email": request.email}, {"_id": 0})
+    
+    # Always return success to prevent email enumeration
+    if user:
+        reset_token = create_jwt_token(user["id"], token_type="reset")
+        background_tasks.add_task(send_password_reset_email, request.email, reset_token)
+    
+    return {"success": True, "message": "If the email exists, a reset link has been sent"}
+
+@api_router.post("/auth/reset-password")
+async def reset_password(request: PasswordResetConfirm):
+    """Reset password with token"""
+    try:
+        payload = decode_jwt_token(request.token, expected_type="reset")
+    except HTTPException:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+    
+    # Check if token was used
+    reset_record = await db.password_resets.find_one({
+        "token": request.token,
+        "used": False
+    })
+    
+    if not reset_record:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+    
+    # Update password
+    new_hash = hash_password(request.new_password)
+    await db.users.update_one(
+        {"id": payload["user_id"]},
+        {"$set": {"password_hash": new_hash}}
+    )
+    
+    # Mark token as used
+    await db.password_resets.update_one(
+        {"token": request.token},
+        {"$set": {"used": True}}
+    )
+    
+    return {"success": True, "message": "Password reset successfully"}
 
 @api_router.post("/auth/login")
-async def login(credentials: UserLogin):
+async def login(credentials: UserLogin, request: Request):
+    # Check for abuse
+    client_id = rate_limiter.get_client_id(request)
+    
     user = await db.users.find_one({"email": credentials.email}, {"_id": 0})
     if not user or not verify_password(credentials.password, user["password_hash"]):
+        rate_limiter.record_suspicious_activity(client_id, 0.5)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
     if user.get("is_banned"):
@@ -306,9 +601,68 @@ async def update_interests(interests: List[str], user: Dict = Depends(get_curren
     
     await db.users.update_one(
         {"id": user["user_id"]},
-        {"$set": {"interests": interests[:10]}}  # Max 10 interests
+        {"$set": {"interests": interests[:10]}}
     )
     return {"success": True}
+
+# ==================== PREMIUM TRIAL ====================
+
+@api_router.post("/trial/activate")
+async def activate_premium_trial(user: Dict = Depends(get_current_user)):
+    """Activate one-time premium trial for HD video"""
+    if not user or user.get("is_anonymous"):
+        raise HTTPException(status_code=401, detail="Must be logged in to use trial")
+    
+    user_doc = await db.users.find_one({"id": user["user_id"]}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    if user_doc.get("has_used_trial"):
+        raise HTTPException(status_code=400, detail="Trial already used")
+    
+    if user_doc.get("is_premium"):
+        raise HTTPException(status_code=400, detail="Already a premium user")
+    
+    # Mark trial as used and set temporary premium
+    await db.users.update_one(
+        {"id": user["user_id"]},
+        {"$set": {
+            "has_used_trial": True,
+            "trial_activated_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    # Create trial session record
+    await db.trial_sessions.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["user_id"],
+        "activated_at": datetime.now(timezone.utc).isoformat(),
+        "status": "active"
+    })
+    
+    return {
+        "success": True,
+        "message": "Premium trial activated! Enjoy one HD video chat.",
+        "features": ["hd_video", "priority_matching"]
+    }
+
+@api_router.get("/trial/status")
+async def get_trial_status(user: Dict = Depends(get_current_user)):
+    """Check trial status"""
+    if not user or user.get("is_anonymous"):
+        return {"eligible": False, "reason": "Must be logged in"}
+    
+    user_doc = await db.users.find_one({"id": user["user_id"]}, {"_id": 0})
+    if not user_doc:
+        return {"eligible": False, "reason": "User not found"}
+    
+    if user_doc.get("is_premium"):
+        return {"eligible": False, "reason": "Already premium"}
+    
+    if user_doc.get("has_used_trial"):
+        return {"eligible": False, "reason": "Trial already used", "used_at": user_doc.get("trial_activated_at")}
+    
+    return {"eligible": True, "message": "You can activate a free premium trial!"}
 
 # ==================== CHAT ROUTES ====================
 
@@ -316,6 +670,7 @@ async def update_interests(interests: List[str], user: Dict = Depends(get_curren
 async def join_queue(
     interests: List[str] = [],
     prefer_video: bool = False,
+    use_trial: bool = False,
     user: Dict = Depends(get_current_user)
 ):
     if not user:
@@ -323,15 +678,25 @@ async def join_queue(
     
     user_id = user["user_id"]
     is_premium = False
+    is_trial = False
     
     if not user.get("is_anonymous"):
         user_doc = await db.users.find_one({"id": user_id}, {"_id": 0})
         if user_doc:
             is_premium = user_doc.get("is_premium", False)
+            
+            # Check for active trial
+            if use_trial and not is_premium:
+                trial = await db.trial_sessions.find_one({
+                    "user_id": user_id,
+                    "status": "active"
+                })
+                if trial:
+                    is_trial = True
     
-    await matchmaking_manager.add_to_queue(user_id, interests, prefer_video, is_premium)
+    await matchmaking_manager.add_to_queue(user_id, interests, prefer_video, is_premium, is_trial)
     
-    return {"status": "queued", "user_id": user_id}
+    return {"status": "queued", "user_id": user_id, "is_premium": is_premium, "is_trial": is_trial}
 
 @api_router.post("/chat/leave-queue")
 async def leave_queue(user: Dict = Depends(get_current_user)):
@@ -352,10 +717,16 @@ async def queue_status(user: Dict = Depends(get_current_user)):
     return {"queue_count": queue_count, "in_queue": in_queue}
 
 @api_router.post("/chat/moderate")
-async def moderate_message(message: ChatMessage):
+async def moderate_message(message: ChatMessage, request: Request):
+    # Track moderation requests for abuse detection
+    client_id = rate_limiter.get_client_id(request)
+    
     result = await moderate_content(message.content)
     
-    # Log moderation result
+    # If content is blocked, record suspicious activity
+    if result.action == "block":
+        rate_limiter.record_suspicious_activity(client_id, 2.0)
+    
     await db.moderation_logs.insert_one({
         "id": str(uuid.uuid4()),
         "session_id": message.session_id,
@@ -367,12 +738,23 @@ async def moderate_message(message: ChatMessage):
     
     return result
 
+@api_router.get("/chat/ice-servers")
+async def get_ice_servers(user: Dict = Depends(get_current_user)):
+    """Get TURN/STUN server configuration"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    return {"ice_servers": ICE_SERVERS}
+
 # ==================== REPORT ROUTES ====================
 
 @api_router.post("/report")
-async def create_report(report: ReportCreate, user: Dict = Depends(get_current_user)):
+async def create_report(report: ReportCreate, request: Request, user: Dict = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    # Record report activity
+    client_id = rate_limiter.get_client_id(request)
     
     report_doc = {
         "id": str(uuid.uuid4()),
@@ -386,7 +768,6 @@ async def create_report(report: ReportCreate, user: Dict = Depends(get_current_u
     }
     await db.reports.insert_one(report_doc)
     
-    # Increment reports count for user
     await db.users.update_one(
         {"id": report.reported_user_id},
         {"$inc": {"reports_received": 1}}
@@ -416,7 +797,6 @@ async def create_checkout(
     
     package = PREMIUM_PACKAGES[package_id]
     
-    # Get origin from request
     origin = request.headers.get("origin", request.headers.get("referer", ""))
     if not origin:
         origin = str(request.base_url).rstrip("/")
@@ -442,7 +822,6 @@ async def create_checkout(
     
     session = await stripe_checkout.create_checkout_session(checkout_request)
     
-    # Create payment transaction record
     transaction_doc = {
         "id": str(uuid.uuid4()),
         "user_id": user["user_id"] if not user.get("is_anonymous") else None,
@@ -466,7 +845,6 @@ async def get_payment_status(session_id: str, request: Request):
     
     status = await stripe_checkout.get_checkout_status(session_id)
     
-    # Update transaction in database
     transaction = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
     
     if transaction and transaction.get("payment_status") != "paid":
@@ -480,7 +858,6 @@ async def get_payment_status(session_id: str, request: Request):
             }}
         )
         
-        # Activate premium if paid
         if status.payment_status == "paid" and status.metadata:
             user_id = status.metadata.get("user_id")
             package_id = status.metadata.get("package_id")
@@ -536,33 +913,35 @@ async def get_packages():
 
 @api_router.get("/admin/stats")
 async def get_admin_stats(user: Dict = Depends(get_current_user)):
-    # In production, check if user is admin
-    
     total_users = await db.users.count_documents({})
     premium_users = await db.users.count_documents({"is_premium": True})
+    verified_users = await db.users.count_documents({"is_verified": True})
     total_sessions = await db.chat_sessions.count_documents({})
     active_queue = len(matchmaking_manager.queue)
     pending_reports = await db.reports.count_documents({"status": "pending"})
     total_revenue = 0
     
-    # Calculate revenue
     paid_transactions = await db.payment_transactions.find({"payment_status": "paid"}, {"_id": 0}).to_list(1000)
     total_revenue = sum(t.get("amount", 0) for t in paid_transactions)
     
-    # Get recent moderation stats
     recent_flags = await db.moderation_logs.count_documents({
         "result.is_safe": False
     })
     
+    # Rate limit stats
+    blocked_clients = len(rate_limiter.blocked_ips)
+    
     return {
         "total_users": total_users,
         "premium_users": premium_users,
+        "verified_users": verified_users,
         "total_sessions": total_sessions,
         "active_queue": active_queue,
         "pending_reports": pending_reports,
         "total_revenue": total_revenue,
         "flagged_content": recent_flags,
-        "online_now": len(websocket_connections)
+        "online_now": len(websocket_connections),
+        "blocked_clients": blocked_clients
     }
 
 @api_router.get("/admin/reports")
@@ -572,7 +951,6 @@ async def get_reports(status: str = "pending", limit: int = 50):
 
 @api_router.post("/admin/reports/{report_id}/resolve")
 async def resolve_report(report_id: str, action: str, notes: str = ""):
-    # action: dismiss, warn, ban
     report = await db.reports.find_one({"id": report_id}, {"_id": 0})
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
@@ -600,6 +978,15 @@ async def get_moderation_logs(limit: int = 100):
     logs = await db.moderation_logs.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return logs
 
+@api_router.get("/admin/abuse-stats")
+async def get_abuse_stats():
+    """Get abuse detection statistics"""
+    return {
+        "blocked_ips": len(rate_limiter.blocked_ips),
+        "tracked_clients": len(rate_limiter.abuse_scores),
+        "high_risk_clients": sum(1 for score in rate_limiter.abuse_scores.values() if score >= 5)
+    }
+
 # ==================== WEBSOCKET SIGNALING ====================
 
 @app.websocket("/ws/{user_id}")
@@ -616,14 +1003,13 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
             if message["type"] == "find_match":
                 interests = message.get("interests", [])
                 prefer_video = message.get("prefer_video", False)
+                use_trial = message.get("use_trial", False)
                 
-                await matchmaking_manager.add_to_queue(user_id, interests, prefer_video)
+                await matchmaking_manager.add_to_queue(user_id, interests, prefer_video, False, use_trial)
                 
-                # Try to find a match
                 match_id = await matchmaking_manager.find_match(user_id)
                 
                 if match_id:
-                    # Create session
                     session_id = str(uuid.uuid4())
                     session_doc = {
                         "id": session_id,
@@ -635,18 +1021,18 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                     }
                     await db.chat_sessions.insert_one(session_doc)
                     
-                    # Remove both from queue
                     await matchmaking_manager.remove_from_queue(user_id)
                     await matchmaking_manager.remove_from_queue(match_id)
                     
                     active_sessions[session_id] = {"user1": user_id, "user2": match_id}
                     
-                    # Notify both users
+                    # Send ICE servers config with match notification
                     match_message = json.dumps({
                         "type": "matched",
                         "session_id": session_id,
                         "partner_id": match_id,
-                        "chat_type": session_doc["chat_type"]
+                        "chat_type": session_doc["chat_type"],
+                        "ice_servers": ICE_SERVERS
                     })
                     await websocket.send_text(match_message)
                     
@@ -655,14 +1041,14 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                             "type": "matched",
                             "session_id": session_id,
                             "partner_id": user_id,
-                            "chat_type": session_doc["chat_type"]
+                            "chat_type": session_doc["chat_type"],
+                            "ice_servers": ICE_SERVERS
                         })
                         await websocket_connections[match_id].send_text(partner_message)
                 else:
                     await websocket.send_text(json.dumps({"type": "waiting", "queue_size": len(matchmaking_manager.queue)}))
             
-            elif message["type"] == "offer" or message["type"] == "answer" or message["type"] == "ice-candidate":
-                # WebRTC signaling - forward to partner
+            elif message["type"] in ["offer", "answer", "ice-candidate"]:
                 partner_id = message.get("partner_id")
                 if partner_id and partner_id in websocket_connections:
                     forward_message = json.dumps({
@@ -673,12 +1059,10 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                     await websocket_connections[partner_id].send_text(forward_message)
             
             elif message["type"] == "chat_message":
-                # Text chat message with moderation
                 session_id = message.get("session_id")
                 content = message.get("content", "")
                 partner_id = message.get("partner_id")
                 
-                # Moderate content
                 moderation = await moderate_content(content)
                 
                 if moderation.action == "block":
@@ -687,7 +1071,6 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                         "reason": "Content violates guidelines"
                     }))
                 else:
-                    # Store message
                     msg_doc = {
                         "id": str(uuid.uuid4()),
                         "session_id": session_id,
@@ -699,7 +1082,6 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                     }
                     await db.chat_messages.insert_one(msg_doc)
                     
-                    # Forward to partner
                     if partner_id and partner_id in websocket_connections:
                         await websocket_connections[partner_id].send_text(json.dumps({
                             "type": "chat_message",
@@ -708,11 +1090,10 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                             "is_warned": moderation.action == "warn"
                         }))
             
-            elif message["type"] == "skip" or message["type"] == "disconnect":
+            elif message["type"] in ["skip", "disconnect"]:
                 session_id = message.get("session_id")
                 partner_id = message.get("partner_id")
                 
-                # End session
                 if session_id:
                     await db.chat_sessions.update_one(
                         {"id": session_id},
@@ -725,13 +1106,11 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                     if session_id in active_sessions:
                         del active_sessions[session_id]
                 
-                # Notify partner
                 if partner_id and partner_id in websocket_connections:
                     await websocket_connections[partner_id].send_text(json.dumps({
                         "type": "partner_disconnected"
                     }))
                 
-                # Re-add to queue if skipping
                 if message["type"] == "skip":
                     await websocket.send_text(json.dumps({"type": "ready_to_match"}))
     
@@ -756,6 +1135,9 @@ async def health():
 
 # Include the router
 app.include_router(api_router)
+
+# Add rate limiting middleware
+app.add_middleware(RateLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
