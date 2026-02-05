@@ -195,12 +195,8 @@ class TalkNowAPITester:
         success, response = self.run_test(
             "Join chat queue",
             "POST",
-            "chat/join-queue",
-            200,
-            data={
-                "interests": ["gaming", "music"],
-                "prefer_video": True
-            }
+            "chat/join-queue?interests=gaming&interests=music&prefer_video=true",
+            200
         )
         
         if not success:
