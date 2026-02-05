@@ -184,23 +184,55 @@ class TalkNowAPITester:
         return False
 
     def test_chat_queue_endpoints(self):
-        """Test chat queue management"""
+        """Test chat queue management with gender preference (premium only)"""
         self.log("\n=== CHAT QUEUE TESTS ===")
         
         if not self.token:
             self.log("❌ No auth token available for queue tests")
             return False
         
-        # Test join queue
+        # Test join queue without gender preference (should work for non-premium)
         success, response = self.run_test(
-            "Join chat queue",
+            "Join chat queue (no gender preference)",
             "POST",
-            "chat/join-queue?interests=gaming&interests=music&prefer_video=true",
-            200
+            "chat/join-queue",
+            200,
+            data={
+                "interests": ["gaming", "music"],
+                "prefer_video": True
+            }
         )
         
         if not success:
             return False
+        
+        # Check if gender_filter_active is false for non-premium users
+        if response.get('gender_filter_active') == False:
+            self.log("✅ Non-premium user correctly has gender_filter_active=false")
+        else:
+            self.log(f"❌ Expected gender_filter_active=false, got {response.get('gender_filter_active')}")
+        
+        # Test join queue with gender preference (should be ignored for non-premium)
+        success, response = self.run_test(
+            "Join chat queue with gender preference (non-premium)",
+            "POST",
+            "chat/join-queue",
+            200,
+            data={
+                "interests": ["gaming", "music"],
+                "prefer_video": True,
+                "gender_preference": "female"
+            }
+        )
+        
+        if not success:
+            return False
+        
+        # Should still be false for non-premium users
+        if response.get('gender_filter_active') == False:
+            self.log("✅ Non-premium user with gender preference correctly has gender_filter_active=false")
+        else:
+            self.log(f"❌ Expected gender_filter_active=false for non-premium, got {response.get('gender_filter_active')}")
         
         # Test queue status
         success, response = self.run_test(
