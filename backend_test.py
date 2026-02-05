@@ -595,30 +595,7 @@ class TalkNowAPITester:
         else:
             self.log("❌ Invalid gender should have been rejected")
             return False
-        """Test abuse detection statistics endpoint"""
-        self.log("\n=== ABUSE DETECTION TESTS ===")
-        
-        if not self.token:
-            self.log("❌ No auth token available for abuse stats test")
-            return False
-        
-        success, response = self.run_test(
-            "Get abuse detection stats",
-            "GET",
-            "admin/abuse-stats",
-            200
-        )
-        
-        if success and isinstance(response, dict):
-            expected_keys = ['blocked_ips', 'tracked_clients', 'high_risk_clients']
-            for key in expected_keys:
-                if key in response:
-                    self.log(f"✅ Abuse stat '{key}': {response[key]}")
-                else:
-                    self.log(f"❌ Missing abuse stat: {key}")
-                    return False
-            return True
-        
+
     def test_abuse_detection_stats(self):
         """Test abuse detection statistics endpoint"""
         self.log("\n=== ABUSE DETECTION TESTS ===")
@@ -645,6 +622,8 @@ class TalkNowAPITester:
             return True
         
         return False
+
+    def test_websocket_endpoint(self):
         """Test WebSocket endpoint availability (connection test only)"""
         self.log("\n=== WEBSOCKET TESTS ===")
         
