@@ -36,15 +36,22 @@ export default function LandingPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      if (authMode === 'login') {
+      if (authMode === 'forgot') {
+        // Password reset request
+        await axios.post(`${API}/auth/forgot-password`, { email });
+        setResetSent(true);
+        toast.success('If the email exists, a reset link has been sent');
+      } else if (authMode === 'login') {
         await login(email, password);
         toast.success('Welcome back!');
+        setShowAuthModal(false);
+        navigate('/chat');
       } else {
         await register(email, password, username);
-        toast.success('Account created!');
+        toast.success('Account created! Check your email to verify.');
+        setShowAuthModal(false);
+        navigate('/chat');
       }
-      setShowAuthModal(false);
-      navigate('/chat');
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Authentication failed');
     } finally {
