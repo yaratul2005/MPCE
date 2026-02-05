@@ -342,6 +342,202 @@ class TalkNowAPITester:
         
         return False
 
+    def test_ice_servers(self):
+        """Test ICE servers endpoint for WebRTC"""
+        self.log("\n=== ICE SERVERS TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for ICE servers test")
+            return False
+        
+        success, response = self.run_test(
+            "Get ICE servers",
+            "GET",
+            "chat/ice-servers",
+            200
+        )
+        
+        if success and 'ice_servers' in response:
+            ice_servers = response['ice_servers']
+            self.log(f"✅ ICE servers returned: {len(ice_servers)} servers")
+            
+            # Check for STUN servers
+            stun_servers = [s for s in ice_servers if s['urls'].startswith('stun:')]
+            self.log(f"✅ STUN servers found: {len(stun_servers)}")
+            
+            # Check for TURN servers
+            turn_servers = [s for s in ice_servers if s['urls'].startswith('turn:')]
+            self.log(f"✅ TURN servers found: {len(turn_servers)}")
+            
+            return len(stun_servers) > 0 and len(turn_servers) > 0
+        
+        return False
+
+    def test_rate_limiting(self):
+        """Test rate limiting middleware"""
+        self.log("\n=== RATE LIMITING TESTS ===")
+        
+        # Make rapid requests to trigger rate limiting
+        rapid_requests = 0
+        rate_limited = False
+        
+        for i in range(25):  # Try 25 rapid requests
+            try:
+                response = requests.get(f"{self.base_url}/api/health", timeout=2)
+                rapid_requests += 1
+                if response.status_code == 429:
+                    rate_limited = True
+                    self.log(f"✅ Rate limiting triggered after {rapid_requests} requests")
+                    break
+                time.sleep(0.1)  # Small delay between requests
+            except Exception as e:
+                self.log(f"❌ Request failed: {e}")
+                break
+        
+        if not rate_limited:
+            self.log(f"⚠️ Rate limiting not triggered after {rapid_requests} requests")
+        
+        return rate_limited
+
+    def test_email_verification_flow(self):
+        """Test email verification endpoints"""
+        self.log("\n=== EMAIL VERIFICATION TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for email verification tests")
+            return False
+        
+        # Test resend verification
+        success, response = self.run_test(
+            "Resend verification email",
+            "POST",
+            "auth/resend-verification",
+            200
+        )
+        
+        if not success:
+            return False
+        
+        # Test verify email with invalid code (should fail)
+        success, response = self.run_test(
+            "Verify email with invalid code",
+            "POST",
+            "auth/verify-email?code=123456",
+            400
+        )
+        
+        # This should fail (400), so success means the endpoint is working correctly
+        if success:
+            self.log("✅ Email verification correctly rejects invalid codes")
+            return True
+        else:
+            # If it returns 200, that's unexpected but let's check the response
+            self.log("⚠️ Email verification endpoint behavior unexpected")
+            return False
+
+    def test_password_reset_flow(self):
+        """Test password reset endpoints"""
+        self.log("\n=== PASSWORD RESET TESTS ===")
+        
+        # Test forgot password request
+        success, response = self.run_test(
+            "Request password reset",
+            "POST",
+            "auth/forgot-password",
+            200,
+            data={"email": "test@example.com"}
+        )
+        
+        if not success:
+            return False
+        
+        # Test reset password with invalid token (should fail)
+        success, response = self.run_test(
+            "Reset password with invalid token",
+            "POST",
+            "auth/reset-password",
+            400,
+            data={
+                "token": "invalid_token_12345",
+                "new_password": "NewPassword123!"
+            }
+        )
+        
+        # This should fail (400), so success means the endpoint is working correctly
+        if success:
+            self.log("✅ Password reset correctly rejects invalid tokens")
+            return True
+        else:
+            self.log("⚠️ Password reset endpoint behavior unexpected")
+            return False
+
+    def test_premium_trial_endpoints(self):
+        """Test premium trial system"""
+        self.log("\n=== PREMIUM TRIAL TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for trial tests")
+            return False
+        
+        # Test trial status
+        success, response = self.run_test(
+            "Check trial status",
+            "GET",
+            "trial/status",
+            200
+        )
+        
+        if not success:
+            return False
+        
+        # Check if eligible for trial
+        if response.get('eligible'):
+            self.log("✅ User eligible for trial")
+            
+            # Test trial activation
+            success, response = self.run_test(
+                "Activate premium trial",
+                "POST",
+                "trial/activate",
+                200
+            )
+            
+            if success and response.get('success'):
+                self.log("✅ Premium trial activated successfully")
+                return True
+        else:
+            self.log(f"ℹ️ User not eligible for trial: {response.get('reason', 'Unknown')}")
+            return True  # This is expected behavior
+        
+        return False
+
+    def test_abuse_detection_stats(self):
+        """Test abuse detection statistics endpoint"""
+        self.log("\n=== ABUSE DETECTION TESTS ===")
+        
+        if not self.token:
+            self.log("❌ No auth token available for abuse stats test")
+            return False
+        
+        success, response = self.run_test(
+            "Get abuse detection stats",
+            "GET",
+            "admin/abuse-stats",
+            200
+        )
+        
+        if success and isinstance(response, dict):
+            expected_keys = ['blocked_ips', 'tracked_clients', 'high_risk_clients']
+            for key in expected_keys:
+                if key in response:
+                    self.log(f"✅ Abuse stat '{key}': {response[key]}")
+                else:
+                    self.log(f"❌ Missing abuse stat: {key}")
+                    return False
+            return True
+        
+        return False
+
     def test_websocket_endpoint(self):
         """Test WebSocket endpoint availability (connection test only)"""
         self.log("\n=== WEBSOCKET TESTS ===")
