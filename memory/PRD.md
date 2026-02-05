@@ -11,6 +11,7 @@ Build a real-time anonymous chat and video platform that surpasses Omegle in saf
 - **AI Moderation**: GPT-5.2 via Emergent LLM integration for content safety
 - **Payments**: Stripe integration for premium subscriptions
 - **Database**: MongoDB with Motor async driver
+- **Security**: Rate limiting + abuse detection middleware
 
 ### Frontend (React)
 - **Pages**: Landing, ChatRoom, Premium, PaymentSuccess, Settings, Admin
@@ -35,56 +36,60 @@ Build a real-time anonymous chat and video platform that surpasses Omegle in saf
 - ✅ Admin dashboard with metrics
 - ✅ Stripe payment processing
 
-## What's Been Implemented (Jan 2026)
+## What's Been Implemented (Feb 2026)
+
+### Phase 1 - Core MVP
+- All authentication endpoints (register, login, anonymous)
+- WebSocket-based real-time chat and matchmaking
+- WebRTC video/text chat with signaling
+- AI moderation with GPT-5.2
+- Stripe payments with 3-tier pricing
+- Admin dashboard with stats/reports
+
+### Phase 2 - Security & Features
+- ✅ **TURN/STUN Servers**: Production-ready ICE configuration with Google STUN + OpenRelay TURN
+- ✅ **Rate Limiting**: Request throttling with IP/fingerprint tracking (20 auth/60 general per minute)
+- ✅ **Abuse Detection**: Automated blocking for suspicious activity (5+ violations = 10min block)
+- ✅ **Email Verification**: 6-digit code verification flow (simulated - logs to console)
+- ✅ **Password Reset**: Secure token-based password reset with expiry
+- ✅ **Premium Trial**: One free HD video chat for conversion (has_used_trial flag)
 
 ### Backend APIs
-- `/api/auth/register` - User registration
+- `/api/auth/register` - User registration (sends verification email)
 - `/api/auth/login` - User login
-- `/api/auth/anonymous` - Anonymous session creation
+- `/api/auth/anonymous` - Anonymous session
 - `/api/auth/me` - Get current user
-- `/api/chat/join-queue` - Join matchmaking queue
-- `/api/chat/leave-queue` - Leave queue
-- `/api/chat/queue-status` - Queue status
-- `/api/chat/moderate` - AI content moderation
-- `/api/report` - Report users
-- `/api/packages` - Get premium packages
-- `/api/payments/checkout` - Create Stripe checkout
-- `/api/payments/status/{id}` - Check payment status
-- `/api/webhook/stripe` - Stripe webhook handler
-- `/api/admin/stats` - Platform statistics
-- `/api/admin/reports` - Moderation reports
-- `/api/admin/reports/{id}/resolve` - Resolve reports
-- `/api/admin/moderation-logs` - AI moderation logs
-
-### WebSocket
-- `/ws/{user_id}` - Real-time signaling for matching, WebRTC, and chat
-
-### Frontend Pages
-- Landing page with hero, features, premium section
-- Chat room with video/text mode selection, interests
-- Premium page with 3-tier pricing (Basic $9.99, Pro $19.99, VIP $49.99)
-- Payment success page with polling
-- Settings page with preferences
-- Admin dashboard with stats, reports, moderation logs
+- `/api/auth/verify-email` - Verify email with code
+- `/api/auth/resend-verification` - Resend verification
+- `/api/auth/forgot-password` - Request password reset
+- `/api/auth/reset-password` - Reset with token
+- `/api/chat/join-queue` - Join matchmaking (supports trial flag)
+- `/api/chat/ice-servers` - Get TURN/STUN config
+- `/api/trial/status` - Check trial eligibility
+- `/api/trial/activate` - Activate premium trial
+- `/api/admin/abuse-stats` - Abuse detection metrics
 
 ## Prioritized Backlog
 
-### P0 (Critical)
+### P0 (Critical) - DONE
 - ✅ Core chat functionality
 - ✅ AI moderation
 - ✅ Payment integration
+- ✅ Rate limiting
+- ✅ TURN/STUN servers
 
-### P1 (High Priority)
-- TURN/STUN server configuration for production
-- Rate limiting and abuse detection
-- Email verification for registered users
-- Password reset flow
+### P1 (High Priority) - DONE
+- ✅ Email verification flow
+- ✅ Password reset flow
+- ✅ Abuse detection system
+- ✅ Premium trial for conversion
 
 ### P2 (Medium Priority)
-- Mobile-responsive improvements
+- Real email integration (SendGrid/Resend)
 - Push notifications
 - Chat translation layer
 - Voice-only chat mode
+- Mobile app (React Native)
 
 ### P3 (Nice to Have)
 - Group chat rooms
@@ -92,9 +97,14 @@ Build a real-time anonymous chat and video platform that surpasses Omegle in saf
 - Public API
 - AI companion feature
 
+## Technical Notes
+- Email verification currently SIMULATED (codes logged to console, stored in MongoDB)
+- Rate limits: 20/min auth, 60/min general, 100/min chat, 200/min admin
+- Abuse scores: 5+ = 10min block, 10+ = 1hr block
+- Trial: One-time HD video with priority matching
+
 ## Next Tasks
-1. Configure production TURN/STUN servers for reliable WebRTC
-2. Add rate limiting middleware
-3. Implement email verification
-4. Add password reset functionality
-5. Enhance mobile experience
+1. Integrate real email service (SendGrid/Resend)
+2. Add push notification support
+3. Implement chat translation
+4. Build mobile app
