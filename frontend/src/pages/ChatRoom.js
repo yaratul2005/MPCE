@@ -519,6 +519,35 @@ export default function ChatRoom() {
               >
                 Start Chat
               </Button>
+              
+              {/* Premium Trial CTA */}
+              {trialEligible && !isAnonymous && (
+                <div className="glass rounded-2xl p-4 mt-6 glow-accent">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-semibold flex items-center gap-2">
+                        <Crown className="w-4 h-4 text-[#d946ef]" />
+                        Free HD Video Trial
+                      </p>
+                      <p className="text-sm text-slate-400">Try premium features for one chat</p>
+                    </div>
+                    <Button
+                      onClick={activateTrial}
+                      className="bg-gradient-to-r from-[#d946ef] to-[#9333ea] hover:opacity-90 rounded-full"
+                      data-testid="activate-trial-btn"
+                    >
+                      Activate
+                    </Button>
+                  </div>
+                </div>
+              )}
+              
+              {isTrialActive && (
+                <Badge className="bg-[#d946ef]/20 text-[#d946ef] border-[#d946ef]/30 mt-4">
+                  <Crown className="w-3 h-3 mr-1" />
+                  Trial Active - HD Video Enabled
+                </Badge>
+              )}
             </div>
           </div>
         )}
