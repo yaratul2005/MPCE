@@ -27,6 +27,61 @@ export default function SettingsPage() {
   });
   
   const [interestInput, setInterestInput] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+
+  const verifyEmail = async () => {
+    if (!verificationCode.trim()) {
+      toast.error('Please enter verification code');
+      return;
+    }
+    
+    setIsVerifying(true);
+    try {
+      const response = await fetch(`${API}/api/auth/verify-email?code=${verificationCode}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (response.ok) {
+        toast.success('Email verified successfully!');
+        window.location.reload(); // Refresh to update user state
+      } else {
+        toast.error(data.detail || 'Verification failed');
+      }
+    } catch (error) {
+      toast.error('Verification failed');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    setResendingVerification(true);
+    try {
+      const response = await fetch(`${API}/api/auth/resend-verification`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (response.ok) {
+        toast.success('Verification email sent!');
+      } else {
+        toast.error(data.detail || 'Failed to send email');
+      }
+    } catch (error) {
+      toast.error('Failed to send email');
+    } finally {
+      setResendingVerification(false);
+    }
+  };
 
   const addInterest = () => {
     if (interestInput.trim() && settings.interests.length < 10) {
