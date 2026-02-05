@@ -272,7 +272,8 @@ export default function ChatRoom() {
         type: 'find_match',
         interests,
         prefer_video: chatType === 'video',
-        use_trial: isTrialActive
+        use_trial: isTrialActive,
+        gender_preference: isPremium && genderPreference !== 'any' ? genderPreference : null
       }));
     }
   };
