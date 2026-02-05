@@ -195,12 +195,8 @@ class TalkNowAPITester:
         success, response = self.run_test(
             "Join chat queue (no gender preference)",
             "POST",
-            "chat/join-queue",
-            200,
-            data={
-                "interests": ["gaming", "music"],
-                "prefer_video": True
-            }
+            "chat/join-queue?interests=gaming&interests=music&prefer_video=true",
+            200
         )
         
         if not success:
@@ -216,13 +212,8 @@ class TalkNowAPITester:
         success, response = self.run_test(
             "Join chat queue with gender preference (non-premium)",
             "POST",
-            "chat/join-queue",
-            200,
-            data={
-                "interests": ["gaming", "music"],
-                "prefer_video": True,
-                "gender_preference": "female"
-            }
+            "chat/join-queue?interests=gaming&interests=music&prefer_video=true&gender_preference=female",
+            200
         )
         
         if not success:
