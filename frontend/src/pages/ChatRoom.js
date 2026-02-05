@@ -44,23 +44,38 @@ export default function ChatRoom() {
   const remoteVideoRef = useRef(null);
   const messagesEndRef = useRef(null);
 
-  // WebRTC Configuration
-  const rtcConfig = {
+  // WebRTC Configuration - will be updated from server
+  const [rtcConfig, setRtcConfig] = useState({
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
     ]
-  };
+  });
+  
+  // Trial state
+  const [isTrialActive, setIsTrialActive] = useState(false);
+  const [trialEligible, setTrialEligible] = useState(false);
 
-  // Initialize auth
+  // Initialize auth and check trial eligibility
   useEffect(() => {
     const init = async () => {
       if (!isAuthenticated) {
         await createAnonymousSession();
+      } else if (!isAnonymous) {
+        // Check trial eligibility for logged-in users
+        try {
+          const response = await fetch(`${process.env.REACT_APP_BACKEND_URL}/api/trial/status`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          const data = await response.json();
+          setTrialEligible(data.eligible);
+        } catch (error) {
+          console.error('Trial check error:', error);
+        }
       }
     };
     init();
-  }, [isAuthenticated, createAnonymousSession]);
+  }, [isAuthenticated, createAnonymousSession, isAnonymous, token]);
 
   // Initialize WebSocket
   useEffect(() => {
@@ -83,6 +98,11 @@ export default function ChatRoom() {
           setSessionId(data.session_id);
           setChatType(data.chat_type);
           toast.success('Connected! Say hello 👋');
+          
+          // Update ICE servers from server response
+          if (data.ice_servers) {
+            setRtcConfig({ iceServers: data.ice_servers });
+          }
           
           // If video chat, create offer
           if (data.chat_type === 'video' && peerConnectionRef.current) {
