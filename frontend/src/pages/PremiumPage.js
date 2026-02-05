@@ -6,7 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
 import { 
   Crown, Check, Zap, Video, Users, Shield, 
-  ArrowLeft, Sparkles, Star, Clock
+  ArrowLeft, Sparkles, Star, Clock, Heart
 } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -24,9 +24,9 @@ export default function PremiumPage() {
       period: 'month',
       description: 'Perfect for casual users',
       features: [
+        { text: 'Gender filter', icon: Heart, highlight: true },
         { text: 'Priority matching', icon: Zap },
         { text: 'Ad-free experience', icon: Shield },
-        { text: 'Basic support', icon: Users },
       ],
       popular: false,
       color: 'from-[#6366f1] to-[#4f46e5]'
@@ -38,11 +38,11 @@ export default function PremiumPage() {
       period: 'month',
       description: 'Most popular choice',
       features: [
+        { text: 'Gender filter', icon: Heart, highlight: true },
         { text: 'Priority matching', icon: Zap },
         { text: 'Ad-free experience', icon: Shield },
         { text: 'HD video quality', icon: Video },
         { text: 'Reconnect history', icon: Clock },
-        { text: 'Priority support', icon: Star },
       ],
       popular: true,
       color: 'from-[#d946ef] to-[#9333ea]'
@@ -56,7 +56,6 @@ export default function PremiumPage() {
       features: [
         { text: 'Everything in Pro', icon: Check },
         { text: 'Verified badge', icon: Crown },
-        { text: 'Interest filters', icon: Users },
         { text: 'Extended sessions', icon: Clock },
         { text: '24/7 VIP support', icon: Star },
         { text: 'Early access features', icon: Sparkles },
