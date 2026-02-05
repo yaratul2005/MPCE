@@ -692,6 +692,7 @@ async def join_queue(
     interests: List[str] = [],
     prefer_video: bool = False,
     use_trial: bool = False,
+    gender_preference: Optional[str] = None,  # Premium only - male, female, other
     user: Dict = Depends(get_current_user)
 ):
     if not user:
@@ -700,11 +701,21 @@ async def join_queue(
     user_id = user["user_id"]
     is_premium = False
     is_trial = False
+    user_gender = None
+    actual_gender_preference = None
     
     if not user.get("is_anonymous"):
         user_doc = await db.users.find_one({"id": user_id}, {"_id": 0})
         if user_doc:
             is_premium = user_doc.get("is_premium", False)
+            user_gender = user_doc.get("gender")
+            
+            # Gender filter is PREMIUM ONLY
+            if gender_preference and is_premium:
+                actual_gender_preference = gender_preference
+            elif gender_preference and not is_premium:
+                # Non-premium users can't use gender filter
+                actual_gender_preference = None
             
             # Check for active trial
             if use_trial and not is_premium:
@@ -715,9 +726,18 @@ async def join_queue(
                 if trial:
                     is_trial = True
     
-    await matchmaking_manager.add_to_queue(user_id, interests, prefer_video, is_premium, is_trial)
+    await matchmaking_manager.add_to_queue(
+        user_id, interests, prefer_video, is_premium, is_trial,
+        gender=user_gender, gender_preference=actual_gender_preference
+    )
     
-    return {"status": "queued", "user_id": user_id, "is_premium": is_premium, "is_trial": is_trial}
+    return {
+        "status": "queued", 
+        "user_id": user_id, 
+        "is_premium": is_premium, 
+        "is_trial": is_trial,
+        "gender_filter_active": actual_gender_preference is not None
+    }
 
 @api_router.post("/chat/leave-queue")
 async def leave_queue(user: Dict = Depends(get_current_user)):
