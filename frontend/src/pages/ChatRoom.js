@@ -266,7 +266,8 @@ export default function ChatRoom() {
       wsRef.current.send(JSON.stringify({
         type: 'find_match',
         interests,
-        prefer_video: chatType === 'video'
+        prefer_video: chatType === 'video',
+        use_trial: isTrialActive
       }));
     }
   };
