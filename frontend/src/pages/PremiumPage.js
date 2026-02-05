@@ -189,11 +189,11 @@ export default function PremiumPage() {
                   {/* Features */}
                   <ul className="space-y-4">
                     {pkg.features.map((feature, i) => (
-                      <li key={i} className="flex items-center gap-3">
-                        <div className={`w-6 h-6 rounded-full bg-gradient-to-r ${pkg.color} bg-opacity-20 flex items-center justify-center`}>
+                      <li key={i} className={`flex items-center gap-3 ${feature.highlight ? 'text-[#d946ef]' : ''}`}>
+                        <div className={`w-6 h-6 rounded-full bg-gradient-to-r ${feature.highlight ? 'from-[#d946ef] to-[#9333ea]' : pkg.color} bg-opacity-20 flex items-center justify-center`}>
                           <feature.icon className="w-3 h-3 text-white" />
                         </div>
-                        <span className="text-slate-300">{feature.text}</span>
+                        <span className={feature.highlight ? 'font-medium' : 'text-slate-300'}>{feature.text}</span>
                       </li>
                     ))}
                   </ul>
