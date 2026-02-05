@@ -626,6 +626,22 @@ async def update_interests(interests: List[str], user: Dict = Depends(get_curren
     )
     return {"success": True}
 
+@api_router.put("/profile/gender")
+async def update_gender(gender: str, user: Dict = Depends(get_current_user)):
+    """Update user's gender"""
+    if not user or user.get("is_anonymous"):
+        raise HTTPException(status_code=401, detail="Must be logged in")
+    
+    valid_genders = ["male", "female", "other", "prefer_not_to_say"]
+    if gender not in valid_genders:
+        raise HTTPException(status_code=400, detail=f"Gender must be one of: {valid_genders}")
+    
+    await db.users.update_one(
+        {"id": user["user_id"]},
+        {"$set": {"gender": gender}}
+    )
+    return {"success": True, "gender": gender}
+
 # ==================== PREMIUM TRIAL ====================
 
 @api_router.post("/trial/activate")
