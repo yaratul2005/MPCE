@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { 
   Video, VideoOff, Mic, MicOff, PhoneOff, SkipForward, 
   Send, Flag, Settings, Sparkles, MessageSquare, Users,
-  Loader2, Shield
+  Loader2, Shield, Crown
 } from 'lucide-react';
 
 const WS_URL = process.env.REACT_APP_BACKEND_URL?.replace('https://', 'wss://').replace('http://', 'ws://');
