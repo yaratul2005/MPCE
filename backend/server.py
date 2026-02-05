@@ -835,9 +835,24 @@ async def create_report(report: ReportCreate, request: Request, user: Dict = Dep
 # ==================== PAYMENT ROUTES ====================
 
 PREMIUM_PACKAGES = {
-    "basic": {"price": 9.99, "name": "Basic Premium", "features": ["priority_matching", "no_ads"]},
-    "pro": {"price": 19.99, "name": "Pro Premium", "features": ["priority_matching", "no_ads", "hd_video", "reconnect_history"]},
-    "vip": {"price": 49.99, "name": "VIP Premium", "features": ["priority_matching", "no_ads", "hd_video", "reconnect_history", "verified_badge", "interest_filters"]}
+    "basic": {
+        "price": 9.99, 
+        "name": "Basic Premium", 
+        "features": ["gender_filter", "priority_matching", "no_ads"],
+        "description": "Filter by gender + priority queue"
+    },
+    "pro": {
+        "price": 19.99, 
+        "name": "Pro Premium", 
+        "features": ["gender_filter", "priority_matching", "no_ads", "hd_video", "reconnect_history"],
+        "description": "All Basic features + HD video + reconnect"
+    },
+    "vip": {
+        "price": 49.99, 
+        "name": "VIP Premium", 
+        "features": ["gender_filter", "priority_matching", "no_ads", "hd_video", "reconnect_history", "verified_badge", "extended_sessions"],
+        "description": "All Pro features + verified badge + longer sessions"
+    }
 }
 
 @api_router.post("/payments/checkout")
