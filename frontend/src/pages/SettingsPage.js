@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
 import { 
   ArrowLeft, User, Bell, Shield, Video, 
-  LogOut, Sparkles, Crown, Save
+  LogOut, Sparkles, Crown, Save, Mail, CheckCircle, AlertCircle
 } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
