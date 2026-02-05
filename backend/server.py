@@ -175,6 +175,7 @@ class UserProfile(BaseModel):
     id: str
     email: str
     username: str
+    gender: Optional[str] = None  # male, female, other, prefer_not_to_say
     is_premium: bool = False
     premium_tier: Optional[str] = None
     interests: List[str] = []
