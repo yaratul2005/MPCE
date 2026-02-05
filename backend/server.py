@@ -453,6 +453,7 @@ async def register(user: UserCreate, background_tasks: BackgroundTasks):
         "email": user.email,
         "username": user.username or user.email.split("@")[0],
         "password_hash": hash_password(user.password),
+        "gender": user.gender,
         "is_premium": False,
         "premium_tier": None,
         "interests": [],
