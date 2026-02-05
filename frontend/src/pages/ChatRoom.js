@@ -400,6 +400,26 @@ export default function ChatRoom() {
     );
   };
 
+  // Activate premium trial
+  const activateTrial = async () => {
+    try {
+      const response = await fetch(`${process.env.REACT_APP_BACKEND_URL}/api/trial/activate`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setIsTrialActive(true);
+        setTrialEligible(false);
+        toast.success(data.message);
+      } else {
+        toast.error(data.detail || 'Failed to activate trial');
+      }
+    } catch (error) {
+      toast.error('Failed to activate trial');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#050505] flex flex-col">
       {/* Header */}
