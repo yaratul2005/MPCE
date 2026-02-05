@@ -165,6 +165,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str
     username: Optional[str] = None
+    gender: Optional[str] = None  # male, female, other, prefer_not_to_say
 
 class UserLogin(BaseModel):
     email: EmailStr
