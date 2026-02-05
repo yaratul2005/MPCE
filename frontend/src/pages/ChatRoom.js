@@ -5,12 +5,13 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
 import { 
   Video, VideoOff, Mic, MicOff, PhoneOff, SkipForward, 
   Send, Flag, Settings, Sparkles, MessageSquare, Users,
-  Loader2, Shield, Crown
+  Loader2, Shield, Crown, Lock
 } from 'lucide-react';
 
 const WS_URL = process.env.REACT_APP_BACKEND_URL?.replace('https://', 'wss://').replace('http://', 'ws://');
@@ -30,6 +31,7 @@ export default function ChatRoom() {
   const [interests, setInterests] = useState([]);
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportReason, setReportReason] = useState('');
+  const [genderPreference, setGenderPreference] = useState('any'); // any, male, female
   
   // Video state
   const [localStream, setLocalStream] = useState(null);
@@ -55,6 +57,9 @@ export default function ChatRoom() {
   // Trial state
   const [isTrialActive, setIsTrialActive] = useState(false);
   const [trialEligible, setTrialEligible] = useState(false);
+  
+  // Check if user is premium
+  const isPremium = user?.is_premium || false;
 
   // Initialize auth and check trial eligibility
   useEffect(() => {
